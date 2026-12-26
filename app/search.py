@@ -3,16 +3,30 @@
 Les filtres que la source ne sait pas appliquer sont faits ici : on lit alors des pages
 supplémentaires de la source (mises en cache) jusqu'à remplir le lot.
 """
+import re
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass, field
 
 from errors import RateLimited
 from models import FILTERS, Batch, Query, Release
 from providers.base import Provider
-from releases import describe
+from releases import describe, title_year
 
 RESOLUTION_ORDER = ("2160p", "1080p", "720p", "SD")
+
+
+def _normalize(title: str) -> str:
+    """Titre comparable : sans accents, casse ni ponctuation."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", title) if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[\W_]+", " ", plain.lower()).split())
+
+
+def _by_quality(release: Release) -> tuple:
+    """De la meilleure résolution à la moins bonne, puis de la plus grosse à la plus petite."""
+    known = release.resolution in RESOLUTION_ORDER
+    return RESOLUTION_ORDER.index(release.resolution) if known else len(RESOLUTION_ORDER), -release.size
 
 
 @dataclass
@@ -32,10 +46,13 @@ class SearchService:
     CACHE_TTL_S = 600
     MAX_CURSORS = 50
     MAX_VERSION_PAGES = 3   # versions d'un même titre lues au plus (300 torrents)
+    MAX_SERIES_PAGES = 8    # une série compte bien plus de releases qu'un film
+    MAX_OTHER_PAGES = 2     # pages lues sous les autres titres d'une série (titre original…)
 
     def __init__(self, providers: list[Provider]):
         self._providers = {provider.key: provider for provider in providers}
         self._cursors: dict[tuple, _Cursor] = {}
+        self._series: dict[tuple, tuple[float, list[Release], bool]] = {}
         self._lock = threading.Lock()
 
     def provider(self, key: str) -> Provider:
@@ -56,8 +73,55 @@ class SearchService:
             if result.last:
                 break
         same_title = lambda r: (r.name.lower(), r.year, r.season.split("E")[0]) == (name.lower(), year, season.split("E")[0])
-        rank = lambda r: RESOLUTION_ORDER.index(r.resolution) if r.resolution in RESOLUTION_ORDER else len(RESOLUTION_ORDER)
-        return sorted((r for r in found.values() if same_title(r)), key=lambda r: (rank(r), -r.size))
+        return sorted((r for r in found.values() if same_title(r)), key=_by_quality)
+
+    def series(self, provider_key: str, title: str, names: list[str], year: str = "",
+               season: int | None = None) -> tuple[list[Release], bool]:
+        """Toutes les releases d'une série chez la source, toutes saisons confondues.
+
+        `title` est le nom de fichier d'où l'on part, `names` les titres sous lesquels la série est connue,
+        `year` l'année qui la distingue d'une série de même nom. Avec `season`, la recherche vise cette saison.
+        Renvoie aussi True si la liste est peut-être incomplète.
+        """
+        provider = self.provider(provider_key)
+        wanted = {_normalize(name): name for name in (describe(title).name, *names) if _normalize(name)}
+        texts = [describe(title).name]
+        texts += [name for key, name in wanted.items() if key != _normalize(texts[0])]
+        if season is not None:
+            texts = [f"{text} S{season:02d}" for text in texts]
+        key = (provider.key, tuple(texts), year)
+        with self._lock:
+            cached = self._series.get(key)
+        if cached and time.monotonic() - cached[0] <= self.CACHE_TTL_S:
+            return cached[1], cached[2]
+
+        def same_series(release: Release) -> bool:
+            candidates = {_normalize(n) for n in (release.name, describe(release.title).name, release.original_title)}
+            written = title_year(release.title)
+            return release.kind == "tv" and bool(candidates & wanted.keys()) and not (year and written and written != year)
+
+        found: dict[str, Release] = {}
+        partial = False
+        try:
+            for index, text in enumerate(texts):
+                pages = self.MAX_SERIES_PAGES if index == 0 else self.MAX_OTHER_PAGES
+                for page in range(1, pages + 1):
+                    result = provider.search(Query(text=text, kind="tv"), page)
+                    found.update((r.id, r) for r in result.releases if same_series(r))
+                    if result.last:
+                        break
+                else:
+                    partial = True
+        except RateLimited:
+            if not found:
+                raise
+            return sorted(found.values(), key=_by_quality), True  # pas gardé : à relire plus tard
+        releases = sorted(found.values(), key=_by_quality)
+        with self._lock:
+            if len(self._series) >= self.MAX_CURSORS:
+                self._series.clear()
+            self._series[key] = (time.monotonic(), releases, partial)
+        return releases, partial
 
     def search(self, provider_key: str, query: Query, offset: int = 0, refresh: bool = False) -> Batch:
         """Les résultats qui suivent les `offset` déjà affichés."""

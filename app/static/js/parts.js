@@ -22,6 +22,16 @@ export function badges(release, { small = false, withResolution = true } = {}) {
     tags.filter(([text]) => text).map(([text, tone]) => el('span', { class: `badge ${tone}` }, text)));
 }
 
+/** « S02E05 », « S01E01-E03 », « S02 », « S01-S05 », « Intégrale » ou vide. */
+export function scopeLabel({ seasons, episodes, complete }) {
+  const two = (number) => String(number).padStart(2, '0');
+  if (complete) return 'Intégrale';
+  if (!seasons.length) return '';
+  if (seasons.length > 1) return `S${two(seasons[0])}-S${two(seasons.at(-1))}`;
+  const range = episodes.length > 1 ? `-E${two(episodes.at(-1))}` : '';
+  return `S${two(seasons[0])}${episodes.length ? `E${two(episodes[0])}${range}` : ''}`;
+}
+
 // Toutes les sources ne donnent pas le nombre de seeders
 export const details = (release) => el('span', { class: 'meta' }, [
   formatSize(release.size),

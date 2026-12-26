@@ -60,6 +60,22 @@ export function fetchVersions(release) {
   return request(`/api/versions?${params}`);
 }
 
+/** Releases d'une série, toutes saisons (ou visant une saison), avec sa fiche TMDb. */
+export function fetchSeries(release, season) {
+  const params = new URLSearchParams({
+    provider: release.provider,
+    title: release.title,
+    name: release.name,
+    original: release.original_title,
+    year: release.show_year,
+    ...(season !== undefined && { season }),
+  });
+  return request(`/api/series?${params}`);
+}
+
+/** Épisodes d'une saison selon TMDb. */
+export const fetchSeason = (tmdbId, season) => request(`/api/season?${new URLSearchParams({ id: tmdbId, season })}`);
+
 const metadataCache = new Map();
 
 /** Jaquette, note et IMDb (TMDb) ; un seul appel par titre. */

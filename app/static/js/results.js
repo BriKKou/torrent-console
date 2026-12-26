@@ -1,6 +1,6 @@
 import { fetchMetadata } from './api.js';
 import { el, icon } from './dom.js';
-import { allocineUrl, badges, details, externalLink, imdbUrl, ratingContent, sendButton, siteLink } from './parts.js';
+import { allocineUrl, badges, details, externalLink, imdbUrl, ratingContent, scopeLabel, sendButton, siteLink } from './parts.js';
 import { openVersions } from './versions.js';
 
 const KIND_LABELS = { movie: 'Film', tv: 'Série' };
@@ -26,7 +26,7 @@ export function appendReleases(container, releases, view, { animate = true } = {
   }
   const cards = titleCards.get(container);
   for (const release of releases) {
-    const key = titleKey(release);
+    const key = titleKey(release, cards);
     const entry = cards.get(key);
     if (!entry) {
       const node = withAnimation(titleCard(release, 1), animate);
@@ -47,16 +47,24 @@ const withAnimation = (node, animate) => {
   return node;
 };
 
-// Même titre : même type, nom, année et saison (S03E05 et S03E06 vont ensemble)
-const titleKey = (release) =>
-  [release.kind, release.name.toLowerCase(), release.year, release.season.split('E')[0]].join('|');
+// Un film : même nom et même année. Une série : une seule carte pour toutes ses saisons ;
+// seule une année écrite avant la saison distingue deux séries de même nom.
+function titleKey(release, cards) {
+  const name = `${release.kind}|${release.name.toLowerCase()}|`;
+  if (release.kind !== 'tv') return name + release.year;
+  const year = release.show_year;
+  const same = [...cards.keys()].find((key) => key.startsWith(name) && (!year || [name, name + year].includes(key)));
+  return same ?? name + year;
+}
 
 function row(release) {
   return el('div', { class: 'row' },
     el('div', { class: 'row__info' },
       el('p', { class: 'file' }, siteLink(release, release.title)),
       el('div', { class: 'row__line' }, badges(release), details(release))),
-    sendButton(release, { compact: true }));
+    el('div', { class: 'row__actions' },
+      release.kind === 'tv' ? scopeButton(release) : null,
+      sendButton(release, { compact: true })));
 }
 
 function titleCard(release, versionCount) {
@@ -64,13 +72,15 @@ function titleCard(release, versionCount) {
   const rating = el('span', { class: 'rating', hidden: '' });
   const imdb = externalLink(imdbUrl(release), 'IMDb ↗');
   const versions = versionCount > 1 ? versionsButton(release, versionCount) : null;
-  const node = el('article', { class: 'card card--clickable panel', title: 'Voir toutes les versions' },
+  const series = release.kind === 'tv';
+  const title = series ? 'Voir les saisons et épisodes' : 'Voir toutes les versions';
+  const node = el('article', { class: 'card card--clickable panel', title },
     poster,
     el('div', { class: 'card__body' },
       el('div', { class: 'card__head' },
         el('h2', {}, siteLink(release, release.name, release.year ? el('span', {}, ` ${release.year}`) : null)),
         el('span', { class: 'card__tags' },
-          el('span', { class: 'kind' }, [KIND_LABELS[release.kind], release.season].filter(Boolean).join(' · ')),
+          series ? scopeButton(release) : el('span', { class: 'kind' }, KIND_LABELS[release.kind]),
           versions)),
       badges(release),
       details(release),
@@ -79,7 +89,7 @@ function titleCard(release, versionCount) {
         el('nav', { class: 'links' }, imdb, externalLink(allocineUrl(release), 'Allociné ↗')),
         el('div', { class: 'card__actions' }, rating, sendButton(release)))));
 
-  // Un clic sur la carte (hors liens et boutons) ouvre toutes les versions du titre
+  // Un clic sur la carte (hors liens et boutons) ouvre le titre : versions d'un film, saisons d'une série
   node.addEventListener('click', (event) => {
     if (!event.target.closest('a, button')) openVersions(release);
   });
@@ -101,9 +111,18 @@ function titleCard(release, versionCount) {
 }
 
 function versionsButton(release, count) {
-  const button = el('button', { type: 'button', class: 'versions-pill', title: 'Voir toutes les versions disponibles' },
-    icon('i-layers'), `${count} versions`);
+  const series = release.kind === 'tv';
+  const button = el('button', { type: 'button', class: 'versions-pill', title: series ? 'Voir les saisons et épisodes' : 'Voir toutes les versions disponibles' },
+    icon('i-layers'), `${count} ${series ? 'torrents' : 'versions'}`);
   button.addEventListener('click', () => openVersions(release));
+  return button;
+}
+
+// L'épisode ou le pack d'une release de série : mène droit à ses versions
+function scopeButton(release) {
+  const label = scopeLabel(release) || KIND_LABELS.tv;
+  const button = el('button', { type: 'button', class: 'scope-pill', title: 'Voir les versions et remonter à la série' }, label);
+  button.addEventListener('click', () => openVersions(release, { direct: true }));
   return button;
 }
 

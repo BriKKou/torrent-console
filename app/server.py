@@ -3,6 +3,8 @@
     GET  /api/providers         sources configurées et ce qu'elles fournissent en plus (compte, débit vidéo)
     GET  /api/search            lot de résultats (provider, q, type, langs, res, sources, max, sort, after, refresh)
     GET  /api/versions          toutes les versions d'un titre (provider, kind, title = nom de fichier, name, year, season)
+    GET  /api/series            releases d'une série, toutes saisons (provider, title, name, original, year, season)
+    GET  /api/season            épisodes d'une saison selon TMDb (id, season)
     GET  /api/meta              jaquette, note et IMDb d'un titre (kind, title, original, year)
     GET  /api/account           statistiques du compte sur la source, {} si elle ne les fournit pas
     GET  /api/bitrate           débit vidéo d'une release (provider, id), null s'il est inconnu
@@ -25,9 +27,10 @@ from background import DownloadWatcher, run_every
 from bitrates import BitrateCache
 from errors import RateLimited, RemoteError
 from metadata import Tmdb
-from models import Query
+from models import Query, Release
 from notifier import Notifier
 from providers import load as load_providers
+from releases import scope, title_year
 from search import SearchService
 from transmission import Transmission
 from watches import WatchService
@@ -48,6 +51,15 @@ def watches_interval_s(config: dict) -> int:
     if not isinstance(minutes, int) or minutes < WATCHES_MINIMUM_MINUTES:
         raise ValueError(f"watches.interval_minutes : nombre entier de minutes, {WATCHES_MINIMUM_MINUTES} au moins")
     return minutes * 60
+
+
+def release_json(release: Release) -> dict:
+    """Une release telle que la page la reçoit, avec les saisons et épisodes qu'elle couvre."""
+    covered = scope(release.title)
+    if not covered.seasons and not covered.complete:
+        covered = scope(release.season)  # la source connaît la saison sans qu'elle soit dans le nom
+    return {**asdict(release), "seasons": covered.seasons, "episodes": covered.episodes,
+            "complete": covered.complete, "show_year": title_year(release.title)}
 
 
 class App:
@@ -85,13 +97,30 @@ class App:
     def search_releases(self, params: dict) -> dict:
         batch = self.search.search(self.provider_key(params.get("provider")), Query.from_params(params),
                                    offset=int(params.get("after") or 0), refresh=params.get("refresh") == "1")
-        return {**asdict(batch), "releases": [asdict(r) for r in batch.releases]}
+        return {**asdict(batch), "releases": [release_json(r) for r in batch.releases]}
 
     def versions(self, params: dict) -> dict:
         releases = self.search.versions(
             self.provider_key(params.get("provider")), params.get("kind") or "all", params.get("title", ""),
             params.get("name", ""), params.get("year", ""), params.get("season", ""))
-        return {"releases": [asdict(r) for r in releases]}
+        return {"releases": [release_json(r) for r in releases]}
+
+    def series(self, params: dict) -> dict:
+        name, original, year = params.get("name", ""), params.get("original", ""), params.get("year", "")
+        try:
+            show = self.tmdb.lookup("tv", name, original, year)
+        except RemoteError:
+            log.warning("Fiche TMDb indisponible pour « %s »", name, exc_info=True)
+            show = {}  # la liste des releases reste utile sans la fiche
+        season = params.get("season")
+        releases, partial = self.search.series(
+            self.provider_key(params.get("provider")), params.get("title", ""),
+            [name, original, show.get("title", ""), show.get("original_title", "")], year,
+            int(season) if season else None)
+        return {"releases": [release_json(r) for r in releases], "partial": partial, "show": show}
+
+    def season(self, params: dict) -> dict:
+        return self.tmdb.season(int(params.get("id", "")), int(params.get("season", "")))
 
     def metadata(self, params: dict) -> dict:
         return self.tmdb.lookup(params.get("kind", ""), params.get("title", ""),
@@ -157,6 +186,8 @@ class Handler(SimpleHTTPRequestHandler):
             "/api/providers": self.app.list_providers,
             "/api/search": self.app.search_releases,
             "/api/versions": self.app.versions,
+            "/api/series": self.app.series,
+            "/api/season": self.app.season,
             "/api/meta": self.app.metadata,
             "/api/account": self.app.account,
             "/api/bitrate": self.app.bitrate,

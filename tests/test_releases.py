@@ -1,6 +1,6 @@
 import unittest
 
-from releases import describe
+from releases import describe, scope, title_year
 
 
 class DescribeTest(unittest.TestCase):
@@ -20,6 +20,36 @@ class DescribeTest(unittest.TestCase):
     def test_series(self):
         info = describe("Lupin.S03E05.MULTI.VFF.1080p.WEB.EAC3.x264-cakes")
         self.assertEqual((info.name, info.season, info.source, info.codec), ("Lupin", "S03E05", "WEB-DL", "H264"))
+
+    def test_seasons_and_episodes(self):
+        cases = {
+            "Show.S02E05.1080p": ((2,), (5,), False),
+            "Show.S01E01-E03.1080p": ((1,), (1, 2, 3), False),
+            "Show.S01E01E02.720p": ((1,), (1, 2), False),
+            "Show.S02.MULTI.1080p": ((2,), (), False),
+            "Show Saison 2 FRENCH": ((2,), (), False),
+            "Show.Saison.1.Episode.4.VF": ((1,), (4,), False),
+            "Show.2x07.HDTV": ((2,), (7,), False),
+            "Show.S01-S03.COMPLETE.1080p": ((1, 2, 3), (), False),
+            "Show Saisons 1 à 4 FRENCH": ((1, 2, 3, 4), (), False),
+            "Show.INTEGRALE.MULTI.1080p": ((), (), True),
+            "Show.L.Intégrale.FRENCH": ((), (), True),
+            "Show.S01.COMPLETE.720p": ((1,), (), False),
+            "Show.1920x1080": ((), (), False),
+        }
+        for title, expected in cases.items():
+            with self.subTest(title):
+                covered = scope(title)
+                self.assertEqual((covered.seasons, covered.episodes, covered.complete), expected)
+
+    def test_series_name_stops_before_the_season(self):
+        for title in ("Show.Saison.2.FRENCH.1080p", "Show INTEGRALE MULTI", "Show.S01-S03.1080p", "Show.2x07.HDTV"):
+            with self.subTest(title):
+                self.assertEqual(describe(title).name, "Show")
+
+    def test_year_distinguishing_a_series(self):
+        self.assertEqual(title_year("Doctor.Who.2005.S01.1080p"), "2005")
+        self.assertEqual(title_year("Doctor.Who.S01.2005.1080p"), "")
 
     def test_unknown_quality(self):
         info = describe("Un.Film.Sans.Tags")

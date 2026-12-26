@@ -15,6 +15,10 @@ class Metadata:
     overview: str = ""              # résumé en français
     genres: tuple[str, ...] = ()
     runtime: int = 0                # minutes (durée d'un épisode pour une série)
+    title: str = ""                 # titre chez TMDb, en français
+    original_title: str = ""
+    year: str = ""                  # sortie, ou première diffusion
+    seasons: tuple[dict, ...] = ()  # série : {"number", "episodes": nombre d'épisodes}
 
 
 class Tmdb:
@@ -45,6 +49,25 @@ class Tmdb:
             self._cache[key] = result
         return result
 
+    def season(self, tmdb_id: int, number: int) -> dict:
+        """Épisodes d'une saison : numéro, titre et date de diffusion."""
+        if not self._headers:
+            return {"episodes": []}
+        key = ("season", tmdb_id, number)
+        with self._lock:
+            if key in self._cache:
+                return self._cache[key]
+        data = self._get(f"/tv/{tmdb_id}/season/{number}", {})
+        result = {"episodes": [
+            {"number": e["episode_number"], "name": e.get("name") or "", "air_date": e.get("air_date") or ""}
+            for e in data.get("episodes") or []
+        ]}
+        with self._lock:
+            if len(self._cache) >= self.MAX_CACHE:
+                self._cache.clear()
+            self._cache[key] = result
+        return result
+
     def _find(self, media: str, title: str, original_title: str, year: str) -> dict | None:
         # Titre original d'abord (le plus fiable), puis titre français, puis sans l'année
         attempts = dict.fromkeys([(original_title, year), (title, year), (original_title or title, "")])
@@ -68,6 +91,11 @@ class Tmdb:
             overview=data.get("overview") or "",
             genres=tuple(genre["name"] for genre in data.get("genres") or []),
             runtime=data.get("runtime") or next(iter(data.get("episode_run_time") or []), 0),
+            title=data.get("name") or data.get("title") or "",
+            original_title=data.get("original_name") or data.get("original_title") or "",
+            year=(data.get("first_air_date") or data.get("release_date") or "")[:4],
+            seasons=tuple({"number": s["season_number"], "episodes": s.get("episode_count") or 0}
+                          for s in data.get("seasons") or []),
         )
 
     def _get(self, path: str, params: dict) -> dict:

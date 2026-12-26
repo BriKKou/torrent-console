@@ -90,6 +90,28 @@ class SearchServiceTest(unittest.TestCase):
         found = SearchService([provider]).versions("fake", "movie", "Dune.2024.1080p", "Dune", "2024")
         self.assertEqual([r.id for r in found], ["v5", "v2", "v3", "v1"])
 
+    def test_series_gathers_every_season_of_the_same_show(self):
+        def episode(n, title, name, original="", kind="tv"):
+            return Release(id=f"e{n}", provider="fake", title=title, name=name, original_title=original, year="",
+                           kind=kind, season="", resolution="1080p", langs=(), source="WEB-DL", hdr=(), codec="",
+                           size=n, seeders=1, date="", url="")
+        provider = FakeProvider([
+            episode(1, "La.Série.S01E01.1080p", "La Série"),
+            episode(2, "La.Serie.S02.1080p", "La Serie"),
+            episode(3, "The.Show.INTEGRALE.1080p", "The Show"),
+            episode(4, "La.Serie.Derivee.S01.1080p", "La Serie Derivee"),
+            episode(5, "La.Serie.1985.S01.1080p", "La Serie"),
+            episode(6, "La.Serie.2020.1080p", "La Serie", kind="movie"),
+        ])
+        found, partial = SearchService([provider]).series("fake", "La.Série.S01E01.1080p", ["La Série", "The Show"], "2019")
+        self.assertEqual([r.id for r in found], ["e3", "e2", "e1"])
+        self.assertFalse(partial)
+
+    def test_long_series_is_marked_partial(self):
+        provider = FakeProvider([release(n) for n in range(50)], page_size=2)
+        _, partial = SearchService([provider]).series("fake", "Film.1", [])
+        self.assertTrue(partial)
+
     def test_account_ratio(self):
         self.assertEqual(Account("u", uploaded=300, downloaded=125).ratio, 2.4)
         self.assertIsNone(Account("u", uploaded=300, downloaded=0).ratio)

@@ -21,7 +21,65 @@ CODECS = (("H265", r"X265|H\.?265|HEVC"), ("H264", r"X264|H\.?264|AVC"), ("AV1",
 TECH = re.compile(r"(?<![A-Z0-9])(?:2160P|1080[PI]|720P|4K|UHD|MULTI|TRUEFRENCH|FRENCH|VFF|VFQ|VFI|VF2|VOF|VOSTFR"
                   r"|WEB|WEB-?DL|WEB-?RIP|BLU-?RAY|HDLIGHT|REMUX|HDTV)(?![A-Z0-9])")
 YEAR = re.compile(r"(?<![0-9])(?:19|20)[0-9]{2}(?![0-9])")
-SEASON = re.compile(r"(?<![A-Z0-9])S[0-9]{1,2}(?:E[0-9]{1,3})?(?![0-9])")
+
+# Saisons et épisodes, sous les formes courantes. La première forme qui correspond gagne.
+_START, _END, _SEP = r"(?<![A-ZÀ-Ü0-9])", r"(?![A-ZÀ-Ü0-9])", r"[ ._]*"
+_WORD = r"(?:SAISONS?|SEASONS?)"
+EPISODE = re.compile(rf"{_START}S(\d{{1,2}}){_SEP}E(\d{{1,3}})((?:(?:-E?|E)\d{{1,3}})*){_END}")     # S01E02, S01E01-E03
+SEASON_RANGES = (
+    re.compile(rf"{_START}S(\d{{1,2}})(?:{_SEP}-{_SEP}S|-)(\d{{1,2}}){_END}"),                        # S01-S03, S01-03
+    re.compile(rf"{_START}{_WORD}{_SEP}(\d{{1,2}}){_SEP}(?:-|À|A|AU|TO){_SEP}(?:{_WORD}|S)?{_SEP}(\d{{1,2}}){_END}"),
+)
+SEASON_WORD = re.compile(rf"{_START}{_WORD}{_SEP}(\d{{1,2}}){_END}"                                  # Saison 2
+                         rf"(?:{_SEP}(?:[EÉ]PISODE|EP){_SEP}(\d{{1,3}}){_END})?")
+SEASON = re.compile(rf"{_START}S(\d{{1,2}}){_END}")
+CROSSED = re.compile(rf"{_START}(\d{{1,2}})X(\d{{2,3}}){_END}")                                      # 2x05
+INTEGRALE = re.compile(rf"{_START}(?:INT[EÉ]GRALE|COMPLETE{_SEP}SERIES){_END}")
+COMPLETE = re.compile(rf"{_START}COMPLETE{_END}")
+
+
+@dataclass(frozen=True)
+class Scope:
+    """Ce que couvre une release de série."""
+    seasons: tuple[int, ...] = ()
+    episodes: tuple[int, ...] = ()  # vide avec une saison : saison entière
+    complete: bool = False          # intégrale dont les saisons ne sont pas précisées
+    start: int | None = None        # position de la mention dans le nom
+
+    @property
+    def label(self) -> str:
+        """« S03 » ou « S03E05 » (première saison, premier épisode), vide si aucune."""
+        if not self.seasons:
+            return ""
+        return f"S{self.seasons[0]:02d}" + (f"E{self.episodes[0]:02d}" if self.episodes else "")
+
+
+def scope(title: str) -> Scope:
+    upper = title.upper()
+    integrale = INTEGRALE.search(upper)
+    seasons, episodes, found = (), (), None
+    if found := EPISODE.search(upper):
+        first = int(found[2])
+        last = max([first, *map(int, re.findall(r"\d+", found[3]))])
+        seasons, episodes = (int(found[1]),), tuple(range(first, last + 1))
+    elif found := next(filter(None, (pattern.search(upper) for pattern in SEASON_RANGES)), None):
+        seasons = tuple(range(int(found[1]), int(found[2]) + 1)) or (int(found[1]),)
+    elif found := SEASON_WORD.search(upper) or CROSSED.search(upper):
+        seasons = (int(found[1]),)
+        episodes = (int(found[2]),) if found[2] else ()
+    elif found := SEASON.search(upper):
+        seasons = (int(found[1]),)
+    starts = [match.start() for match in (found, integrale) if match]
+    complete = not seasons and bool(integrale or COMPLETE.search(upper))
+    return Scope(seasons, episodes, complete, min(starts, default=None))
+
+
+def title_year(title: str) -> str:
+    """Année écrite avant la saison (« Show.2005.S01 ») : elle distingue deux séries de même nom."""
+    start = scope(title).start
+    years = [m for m in YEAR.finditer(title) if 0 < m.start() and (start is None or m.end() <= start)]
+    info_year = describe(title).year
+    return info_year if years and info_year in [m.group() for m in years] else ""
 
 
 @dataclass(frozen=True)
@@ -51,15 +109,15 @@ def describe(title: str) -> ReleaseInfo:
     # « Blade.Runner.2049.2017 » : l'année est la dernière avant les tags
     years = [m for m in YEAR.finditer(title) if 0 < m.start() < end]
     year = years[-1] if years else None
-    season = SEASON.search(upper)
-    cut = min([m.start() for m in (year, season) if m] + [end])
+    covered = scope(title)
+    cut = min([start for start in (year.start() if year else None, covered.start) if start is not None] + [end])
     hdr = [label for label, pattern in HDR if _has(upper, pattern)]
     if "HDR10+" in hdr and "HDR" in hdr:
         hdr.remove("HDR")
     return ReleaseInfo(
         name=re.sub(r"[._]+", " ", title[:cut]).strip(" -([") or title,
         year=year.group() if year else "",
-        season=season.group() if season else "",
+        season=covered.label,
         resolution=_first(upper, RESOLUTIONS, "SD"),
         langs=tuple(lang for lang in LANGS if _has(upper, lang)),
         source=_first(upper, SOURCES, "Autre"),

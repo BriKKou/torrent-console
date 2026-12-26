@@ -30,8 +30,9 @@ The software comes with no warranty, see `LICENSE`.
 ## What it does
 
 - **Search with filters**: films or TV shows, language tags (MULTI, VFF, VFQ, VOSTFR…), resolution, source (WEB-DL, BluRay, Remux…) and a maximum size. Sort by seeders, newest, or size.
-- **Two views**: a compact list, or cards with the poster, TMDb rating and links to IMDb and AlloCiné. The cards group the versions of a title: one card shows the latest version, with a "N versions" badge.
-- **All the versions of a title**: click a card to open a window with a short sheet about the title (poster, rating, genres, runtime, start of the summary) and every version the source has, grouped by resolution, biggest first. When the source can tell, each version shows its video bitrate, loaded one by one.
+- **Two views**: a compact list, or cards with the poster, TMDb rating and links to IMDb and AlloCiné. The cards group the versions of a movie, and all the seasons of a series: one card shows the latest version, with a "N versions" or "N torrents" badge.
+- **All the versions of a movie**: click a card to open a window with a short sheet about the title (poster, rating, genres, runtime, start of the summary) and every version the source has, grouped by resolution, biggest first. When the source can tell, each version shows its video bitrate, loaded one by one.
+- **Series by season and episode**: clicking a series opens its seasons as tabs, with the full-season packs, the complete-series packs and the episode list (titles and dates from TMDb). Episodes the source doesn't have are greyed out. An episode or a pack leads to the list of its versions, from which you can go back up to the season. The "S02E05" label on a card or row goes there directly. Seasons and episodes are read from file names (`S02E05`, `S01E01-E03`, `Saison 2`, `2x05`, `S01-S03`, `INTEGRALE`…).
 - **Send to Transmission** in one click.
 - **Transmission panel**: progress, speeds and time left, pause, resume, remove with or without the files.
 - **Watches**: save a search and get a notification when a new release matches it. It never downloads anything on its own.
@@ -218,9 +219,9 @@ They need no network and no configuration.
 
 ```
 app/server.py          HTTP routes and static files, password, background tasks
-app/search.py          batches of 30, filters the source can't apply, 10-minute cache, versions of a title
+app/search.py          batches of 30, filters the source can't apply, 10-minute cache, versions of a title, releases of a series
 app/models.py          Query, Release, Account, Batch
-app/releases.py        reading release names
+app/releases.py        reading release names, seasons and episodes
 app/metadata.py        TMDb: poster, rating, summary, genres, runtime, IMDb id
 app/transmission.py    Transmission RPC client
 app/watches.py         watches (data/watches.json)
