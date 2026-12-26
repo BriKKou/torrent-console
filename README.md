@@ -32,7 +32,7 @@ The software comes with no warranty, see `LICENSE`.
 - **Search with filters**: films or TV shows, language tags (MULTI, VFF, VFQ, VOSTFR…), resolution, source (WEB-DL, BluRay, Remux…) and a maximum size. Sort by seeders, newest, or size.
 - **Two views**: a compact list, or cards with the poster, TMDb rating and links to IMDb and AlloCiné. The cards group the versions of a movie, and all the seasons of a series: one card shows the latest version, with a "N versions" or "N torrents" badge.
 - **All the versions of a movie**: click a card to open a window with a short sheet about the title (poster, rating, genres, runtime, start of the summary) and every version the source has, grouped by resolution, biggest first. When the source can tell, each version shows its video bitrate, loaded one by one.
-- **Series by season and episode**: clicking a series opens its seasons as tabs, with the full-season packs, the complete-series packs and the episode list (titles and dates from TMDb). Episodes the source doesn't have are greyed out. An episode or a pack leads to the list of its versions, from which you can go back up to the season. The "S02E05" label on a card or row goes there directly. Seasons and episodes are read from file names (`S02E05`, `S01E01-E03`, `Saison 2`, `2x05`, `S01-S03`, `INTEGRALE`…).
+- **Series by season and episode**: clicking a series opens its seasons as tabs, with the full-season packs, the complete-series packs and the episode list (titles and dates from TMDb). Episodes the source doesn't have are greyed out. An episode or a pack leads to the list of its versions, from which you can go back up to the season. The "S02E05" label on a card or row goes there directly. Seasons and episodes are read from file names (`S02E05`, `S01E01-E03`, `Saison 2`, `2x05`, `S01-S03`, `INTEGRALE`…). Bonus packs and seasons released in several parts (`S01.BONUS`, `S05.Vol.1`) are kept apart from full seasons. Without TMDb, only the episodes found on the source are listed.
 - **Send to Transmission** in one click.
 - **Transmission panel**: progress, speeds and time left, pause, resume, remove with or without the files.
 - **Watches**: save a search and get a notification when a new release matches it. It never downloads anything on its own.
@@ -52,6 +52,8 @@ browser ──> app/server.py ──> providers ───────> search, .
 ```
 
 The page asks for results 30 at a time. The source applies the filters it supports itself and sorts the whole catalog. The server applies the others (often size and source), reading a few more pages to fill the batch, up to 5 per batch. Pages already read are kept for 10 minutes, so changing a local filter costs nothing.
+
+For a series, the server reads up to 8 pages from the source, plus 2 under each of its other titles (original title…). If more remain, the list is flagged as possibly incomplete, and opening a season runs a search aimed at it. The result is kept for 10 minutes.
 
 Two background tasks run in the server: one checks Transmission every minute for finished downloads, the other runs the watches every 30 minutes (`watches.interval_minutes`).
 
@@ -182,6 +184,7 @@ class Example(Provider):
 - `native_filters` lists the `Query` fields the site handles: `text`, `kind`, `langs`, `resolutions`, `sources`, `max_gb`. The others are applied by the server, which reads extra pages to fill each batch.
 - `search` must return results already sorted by `query.sort` (`seeders`, `date`, `size_desc`, `size_asc`) over the whole catalog, or pagination won't make sense.
 - `releases.describe(name)` reads a scene-style release name (`Film.2024.MULTI.VFF.2160p.WEB-DL.DV.H265-GRP`) and gives the year, season, resolution, language tags, source, HDR and codec, to fill a `Release`. `name` is the readable title: it is used for TMDb and to group the versions of a title. Set `seeders` to `None` if the site doesn't give it.
+- For series, set `kind` to `"tv"` and keep the full release name in `title`: seasons and episodes are read from it. `search` is called with the series title as text, sometimes followed by the season (`Title S02`).
 - `httpclient.get_json` retries on temporary errors and turns a 429 into a clear "slow down" message; `Throttle` spaces calls to the same site.
 - Two optional methods. `account()` returns an `Account` (uploaded, downloaded) shown at the top of the page. `video_bitrate(release_id)` returns the video bitrate in kb/s, or `None`; answers are cached in `data/bitrates.json` (5,000 entries, least recently used dropped first). The page only shows these for sources that implement them.
 

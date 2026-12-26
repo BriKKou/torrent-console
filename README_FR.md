@@ -32,7 +32,7 @@ Le logiciel est fourni sans garantie, voir `LICENSE`.
 - **Recherche avec filtres** : films ou séries, étiquettes de langue (MULTI, VFF, VFQ, VOSTFR…), résolution, source (WEB-DL, BluRay, Remux…) et taille maximale. Tri par seeders, plus récents ou taille.
 - **Deux vues** : une liste compacte, ou des cartes avec l'affiche, la note TMDb et des liens vers IMDb et Allociné. Les cartes regroupent les versions d'un film, et toutes les saisons d'une série : une carte montre la version la plus récente, avec un badge « N versions » ou « N torrents ».
 - **Toutes les versions d'un film** : un clic sur une carte ouvre une fenêtre avec une courte fiche du titre (affiche, note, genres, durée, début du résumé) et toutes les versions dont dispose la source, regroupées par résolution, de la plus grosse à la plus petite. Quand la source sait le dire, chaque version affiche son débit vidéo, chargé au fur et à mesure.
-- **Séries par saison et par épisode** : un clic sur une série ouvre ses saisons en onglets, avec les packs « saison complète », les intégrales et la liste des épisodes (titres et dates de TMDb). Les épisodes introuvables sont grisés. Un épisode ou un pack mène à la liste de ses versions, d'où l'on remonte à la saison. L'étiquette « S02E05 » d'une carte ou d'une ligne y conduit directement. Les saisons et épisodes sont lus dans les noms de fichiers (`S02E05`, `S01E01-E03`, `Saison 2`, `2x05`, `S01-S03`, `INTEGRALE`…).
+- **Séries par saison et par épisode** : un clic sur une série ouvre ses saisons en onglets, avec les packs « saison complète », les intégrales et la liste des épisodes (titres et dates de TMDb). Les épisodes introuvables sont grisés. Un épisode ou un pack mène à la liste de ses versions, d'où l'on remonte à la saison. L'étiquette « S02E05 » d'une carte ou d'une ligne y conduit directement. Les saisons et épisodes sont lus dans les noms de fichiers (`S02E05`, `S01E01-E03`, `Saison 2`, `2x05`, `S01-S03`, `INTEGRALE`…). Les bonus et les saisons en plusieurs parties (`S01.BONUS`, `S05.Vol.1`) sont rangés à part des saisons complètes. Sans TMDb, seuls les épisodes trouvés chez la source sont listés.
 - **Envoi à Transmission** en un clic.
 - **Volet Transmission** : progression, vitesses et temps restant, pause, reprise, suppression avec ou sans les fichiers.
 - **Surveillances** : enregistrez une recherche et recevez une notification quand une nouvelle release y correspond. Rien n'est jamais téléchargé automatiquement.
@@ -52,6 +52,8 @@ navigateur ──> app/server.py ──> sources ──────────>
 ```
 
 La page demande les résultats par lots de 30. La source applique elle-même les filtres qu'elle connaît et trie tout son catalogue. Le serveur applique les autres (souvent la taille et la source) en lisant quelques pages de plus pour remplir le lot, 5 au plus par lot. Les pages déjà lues sont gardées 10 minutes : changer un filtre local ne coûte rien.
+
+Pour une série, le serveur lit jusqu'à 8 pages de la source, et 2 de plus sous chacun de ses autres titres (titre original…). S'il en reste, la liste est signalée comme peut-être incomplète, et ouvrir une saison lance une recherche qui la vise. Le résultat est gardé 10 minutes.
 
 Deux tâches de fond tournent dans le serveur : l'une regarde Transmission chaque minute pour repérer les téléchargements terminés, l'autre passe les surveillances toutes les 30 minutes (`watches.interval_minutes`).
 
@@ -182,6 +184,7 @@ class Example(Provider):
 - `native_filters` liste les champs de `Query` que le site gère : `text`, `kind`, `langs`, `resolutions`, `sources`, `max_gb`. Les autres sont appliqués par le serveur, qui lit des pages supplémentaires pour remplir chaque lot.
 - `search` doit renvoyer des résultats déjà triés selon `query.sort` (`seeders`, `date`, `size_desc`, `size_asc`) sur tout le catalogue, sinon la pagination n'a pas de sens.
 - `releases.describe(nom)` lit un nom de release au format habituel (`Film.2024.MULTI.VFF.2160p.WEB-DL.DV.H265-GRP`) et donne l'année, la saison, la résolution, les étiquettes de langue, la source, le HDR et le codec, pour remplir une `Release`. `name` est le titre lisible : il sert pour TMDb et pour regrouper les versions d'un titre. Mettez `seeders` à `None` si le site ne le donne pas.
+- Pour les séries, mettez `kind` à `"tv"` et laissez dans `title` le nom de release complet : les saisons et les épisodes y sont lus. `search` est appelée avec le titre de la série comme texte, parfois suivi de la saison (`Titre S02`).
 - `httpclient.get_json` réessaie sur les erreurs passagères et transforme un 429 en message clair (« ralentir ») ; `Throttle` espace les appels vers un même site.
 - Deux méthodes facultatives. `account()` renvoie un `Account` (envoyé, reçu) affiché en haut de page. `video_bitrate(release_id)` renvoie le débit vidéo en kb/s, ou `None` ; les réponses sont gardées dans `data/bitrates.json` (5 000 entrées, les moins récemment consultées partent en premier). La page n'affiche ces informations que pour les sources qui les fournissent.
 
