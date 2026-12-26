@@ -59,7 +59,7 @@ def release_json(release: Release) -> dict:
     if not covered.seasons and not covered.complete:
         covered = scope(release.season)  # la source connaît la saison sans qu'elle soit dans le nom
     return {**asdict(release), "seasons": covered.seasons, "episodes": covered.episodes,
-            "complete": covered.complete, "show_year": title_year(release.title)}
+            "complete": covered.complete, "extra": covered.extra, "show_year": title_year(release.title)}
 
 
 class App:

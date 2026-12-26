@@ -36,6 +36,8 @@ SEASON = re.compile(rf"{_START}S(\d{{1,2}}){_END}")
 CROSSED = re.compile(rf"{_START}(\d{{1,2}})X(\d{{2,3}}){_END}")                                      # 2x05
 INTEGRALE = re.compile(rf"{_START}(?:INT[EÉ]GRALE|COMPLETE{_SEP}SERIES){_END}")
 COMPLETE = re.compile(rf"{_START}COMPLETE{_END}")
+# Juste après la saison : ce n'est qu'un morceau, ou ses bonus (« S01.+.BONUS » reste une saison entière)
+EXTRA = re.compile(rf"[ ._-]*(?:BONUS|(?:PART|PARTIE|VOL|VOLUME){_SEP}(?:\d{{1,2}}|[IV]+)){_END}")
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,7 @@ class Scope:
     episodes: tuple[int, ...] = ()  # vide avec une saison : saison entière
     complete: bool = False          # intégrale dont les saisons ne sont pas précisées
     start: int | None = None        # position de la mention dans le nom
+    extra: bool = False             # bonus ou partie d'une saison : pas la saison entière
 
     @property
     def label(self) -> str:
@@ -71,7 +74,8 @@ def scope(title: str) -> Scope:
         seasons = (int(found[1]),)
     starts = [match.start() for match in (found, integrale) if match]
     complete = not seasons and bool(integrale or COMPLETE.search(upper))
-    return Scope(seasons, episodes, complete, min(starts, default=None))
+    extra = bool(seasons and not episodes and EXTRA.match(upper, found.end()))
+    return Scope(seasons, episodes, complete, min(starts, default=None), extra)
 
 
 def title_year(title: str) -> str:

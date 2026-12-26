@@ -47,10 +47,14 @@ const withAnimation = (node, animate) => {
   return node;
 };
 
+// « Dexter: Resurrection » et « Dexter - Résurrection » sont le même titre
+const comparable = (name) => name.normalize('NFKD').replace(/\p{M}/gu, '')
+  .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
 // Un film : même nom et même année. Une série : une seule carte pour toutes ses saisons ;
 // seule une année écrite avant la saison distingue deux séries de même nom.
 function titleKey(release, cards) {
-  const name = `${release.kind}|${release.name.toLowerCase()}|`;
+  const name = `${release.kind}|${comparable(release.name)}|`;
   if (release.kind !== 'tv') return name + release.year;
   const year = release.show_year;
   const same = [...cards.keys()].find((key) => key.startsWith(name) && (!year || [name, name + year].includes(key)));

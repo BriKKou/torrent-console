@@ -17,16 +17,22 @@ const seasonName = (number) => (number === 0 ? 'Hors-série' : `Saison ${number}
 function target(release) {
   if (release.complete || release.seasons.length > 1) return { tab: COMPLETE };
   if (!release.seasons.length) return { tab: OTHER };
-  return { tab: release.seasons[0], ...(release.episodes.length && { episode: release.episodes[0] }) };
+  return {
+    tab: release.seasons[0],
+    ...(release.episodes.length && { episode: release.episodes[0] }),
+    ...(release.extra && { extra: true }),
+  };
 }
 
 const inSeason = (release, number) => release.seasons.length === 1 && release.seasons[0] === number;
-const packsOf = (releases, number) => releases.filter((r) => inSeason(r, number) && !r.episodes.length);
+const packsOf = (releases, number) => releases.filter((r) => inSeason(r, number) && !r.episodes.length && !r.extra);
+const extrasOf = (releases, number) => releases.filter((r) => inSeason(r, number) && r.extra);
 const episodeOf = (releases, number, episode) => releases.filter((r) => inSeason(r, number) && r.episodes.includes(episode));
 
-/** Releases d'un onglet (packs complets) ou d'un épisode. */
-function releasesOf(releases, { tab, episode }) {
+/** Releases d'un onglet (packs complets), d'un épisode, ou des bonus et parties d'une saison. */
+function releasesOf(releases, { tab, episode, extra }) {
   if (episode !== undefined) return episodeOf(releases, tab, episode);
+  if (extra && typeof tab === 'number') return extrasOf(releases, tab);
   if (typeof tab === 'number') return packsOf(releases, tab);
   return releases.filter((r) => target(r).tab === tab);
 }
@@ -106,6 +112,7 @@ export async function showSeries(body, release, { direct, onCount, isCurrent }) 
       ...releases.filter((r) => inSeason(r, number)).flatMap((r) => r.episodes),
     ]);
     const packs = packsOf(releases, number);
+    const extras = extrasOf(releases, number);
     const integrales = releases.filter((r) => r.complete || (r.seasons.length > 1 && r.seasons.includes(number)));
     const rows = [...numbers].sort((a, b) => a - b).map((episode) => {
       const info = listed.find((e) => e.number === episode);
@@ -118,6 +125,9 @@ export async function showSeries(body, release, { direct, onCount, isCurrent }) 
     content.replaceChildren(
       entry('★', `${seasonName(number)} complète`, 'Tous les épisodes en un seul torrent', packs, 'Indisponible',
         () => go({ tab: number })),
+      ...(extras.length
+        ? [entry('+', 'Bonus et parties', 'Pas la saison entière', extras, '', () => go({ tab: number, extra: true }))]
+        : []),
       ...(integrales.length
         ? [entry('∑', 'Intégrales', 'Plusieurs saisons, dont celle-ci', integrales, '', () => go({ tab: COMPLETE }))]
         : []),
@@ -129,14 +139,15 @@ export async function showSeries(body, release, { direct, onCount, isCurrent }) 
 
   // Étape 2 : les versions, comme pour un film
   function showVersions(versions) {
-    const { tab, episode } = view;
+    const { tab, episode, extra } = view;
     const header = [];
     if (typeof tab === 'number') {
       const back = el('button', { type: 'button', class: 'btn btn--sm' }, '← Épisodes');
       back.addEventListener('click', () => go({ tab, list: true }));
       const name = (episodeLists.get(tab) || []).find((e) => e.number === episode)?.name;
+      const whole = extra ? `${seasonName(tab)} · bonus et parties` : `${seasonName(tab)} complète`;
       const title = episode === undefined
-        ? `${seasonName(tab)} complète`
+        ? whole
         : [`S${two(tab)}E${two(episode)}`, name].filter(Boolean).join(' · ');
       header.push(el('div', { class: 'vhead' }, back, el('h3', {}, title)));
     }

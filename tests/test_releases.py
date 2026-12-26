@@ -42,6 +42,14 @@ class DescribeTest(unittest.TestCase):
                 covered = scope(title)
                 self.assertEqual((covered.seasons, covered.episodes, covered.complete), expected)
 
+    def test_bonus_and_parts_are_not_a_full_season(self):
+        for title in ("Show.S01.BONUS.VOSTFR", "Show.S05.Vol.1.MULTI", "Show Saison 4 Partie 2", "Show.S02.PART2.1080p"):
+            with self.subTest(title):
+                self.assertTrue(scope(title).extra)
+        for title in ("Show.S01.MULTI.1080p", "Show.S01.+.BONUS.1080p", "Show.S00E19.BONUS", "Show.INTEGRALE.BONUS"):
+            with self.subTest(title):
+                self.assertFalse(scope(title).extra)
+
     def test_series_name_stops_before_the_season(self):
         for title in ("Show.Saison.2.FRENCH.1080p", "Show INTEGRALE MULTI", "Show.S01-S03.1080p", "Show.2x07.HDTV"):
             with self.subTest(title):
